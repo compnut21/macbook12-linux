@@ -82,7 +82,13 @@ Verified against live sysfs/PCI dumps, decompiled `DSDT.dsl` + `SSDT1..10` firmw
     - However, `drivers/nvme/host/pci.c` currently lists `{ PCI_DEVICE(PCI_VENDOR_ID_APPLE, 0x2003) }` with **zero quirks**, so `nvme_suspend()` takes the `SIMPLE_SUSPEND` shallow power-state path instead of executing a full controller shutdown (`CC.SHN = 1`, `nvme_disable_ctrl`). When `RP01._PS3` cuts power in `D3cold`, the controller firmware wedges and causes a fatal `I/O error` cascade on wake (reproduced cleanly on kernel `7.3.8` with `d3cold_allowed=1`).
     - Setting **`NVME_QUIRK_FORCE_NO_SIMPLE_SUSPEND` (`1 << 20 = 0x100000`)** forces full `CC.SHN` controller shutdown before `RP01._PS3` power-down and full re-initialization after `RP01._PS0` wake — matching macOS `IONVMeController::ShutdownNVMe()` + `ToggleControllerPower()` while preserving full zero-watt `D3cold` sleep.
   - *`8,1` Exception:* `MacBook8,1` uses `106b:2001` (`NVME_QUIRK_SINGLE_VECTOR | NVME_QUIRK_QDEPTH_ONE`).
-  - *Next Step:* Verify `nvme.quirks=0x106b:0x2003:0x100000` with `d3cold_allowed=1` across `rtcwake -m mem`, then submit `.driver_data = NVME_QUIRK_FORCE_NO_SIMPLE_SUSPEND` for `PCI_DEVICE(PCI_VENDOR_ID_APPLE, 0x2003)` to `linux-nvme` (`drivers/nvme/host/pci.c`).
+  - *Live Test Result (`nvme.quirks=0x106b:0x2003:force_no_simple_suspend` + `d3cold_allowed=1`):*
+    - Tested on kernel `7.3.8` (`rtcwake -m mem -s 5`): `01:00.0` (`106b:2003`) still suffered fatal `I/O error` cascade on wake from PCIe `D3cold`.
+    - *Exact `DSDT.dsl` `RP01._PS3` / `_PS0` Sequence (lines 7040–7162):*
+      - `_PS3` (`OSDW() == 1 && NVME == 1`): Sets `L23E=1`, `LEDM=1`, `PSTA=3`, then cuts SSD power rails via `SGOV(0x02070001, 0)` + `SGDO(0x02070001)` (`10 ms` delay) and `SGOV(0x02040016, 0)` + `SGDO(0x02040016)`.
+      - `_PS0` (`NVME == 1`): Releases rails via `SGDI(0x02040016)` (`1 ms`) + `SGDI(0x02070001)` (`11 ms`), sets `PSTA=0`, `L23D=1`, `LEDM=0`, polls `LACT == 1`, then polls `^SSD0.CLAS == 1` (`PCI_Config` offset `0x0B` base class `0x01`), and enables `LTRS=1; LTRE=1`.
+      - `SSD0._DSM` returns `{"deep-idle": 1, "use-msi": 1, "nvme-LPSR-during-S3-S4": 1}` when `NVME == 1`.
+  - *Next Step:* Disassemble `IONVMeController::ToggleControllerPower()` & `ShutdownNVMe()` in macOS Ventura `IONVMeFamily.kext` to see the exact post-`_PS0` PCIe/NVMe register sequence macOS runs on `106b:2003` so Linux can support native `D3cold` without `d3cold_allowed=0`.
 - [ ] **Wi-Fi (`00:1d.0` `RP09` -> `02:00.0` Broadcom BCM4350 `14e4:43a3`, subsys `106b:0168` — `8,1`, `9,1`, `10,1`):**
   - *Verified DSDT (`10,1`):* `RP09._PS3` (`APPD`: cuts `EC.APWC`, asserts reset GPIO `0x02060006`, enters L2/L3) and `_PS0` (`APPU` + `WAPS` PCI config `0x120`/`0x124` programming) only run when `OSDW() == 1`. Also logs missing `txcap_blob` / `clm_blob` (`err=-2`) in `brcmfmac`.
   - *Pending Verification:* Test `brcmfmac` across `s2idle` under `acpi_osi=Darwin`.

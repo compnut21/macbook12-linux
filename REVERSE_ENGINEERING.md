@@ -28,6 +28,7 @@ Verified against live sysfs/PCI dumps, decompiled `DSDT.dsl` + `SSDT1..10` firmw
 - [x] **Input (`00:1e.3` SPI #1 -> `APP000D` `applespi` Keyboard & Trackpad — `8,1`, `9,1`, `10,1`):**
   - *Verified Root Cause:* Mainline `applespi` (`BUS_SPI = 0x001c`) exposes the keyboard (`/dev/input/event5`) with `vendor=0x0000, product=0x0000` (trackpad: `0x06cb:0x0417`). Upstream `libinput` only matched `0x05AC`.
   - *Upstream Status:* Merge Request submitted to FreeDesktop `libinput` (`50-system-apple.quirks`).
+  - *Secondary Upstream Kernel Milestone (`drivers/input/keyboard/applespi.c`):* `spi::kbd_backlight` remains illuminated during `s2idle` because `backlight_info.flags` omits `LED_CORE_SUSPENDRESUME`.
 - [x] **Thermal & Power Management (`X86PlatformPlugin`, `thermald`, `intel-rapl` — `8,1`, `9,1`, `10,1`):** *(PR Submitted to `intel/thermal_daemon` — Pending Merge)*
   - *Verified macOS Ventura (`X86PlatformPlugin.kext`):*
     - `ThermalConfiguration` (SFI EffortCurves & ThermalPressure thresholds) is **100% identical** across `MacBook8,1` (`Mac-BE0E8AC46FE800CC`), `MacBook9,1` (`Mac-9AE82516C7C6B903`), and `MacBook10,1` (`Mac-EE2EBD4B90B839A8`).
@@ -112,4 +113,4 @@ Mainline `drivers/acpi/osi.c` (`acpi_osi_dmi_table`) currently enables `_OSI("Da
    - *Verified Live with `acpi_osi=Darwin`:* Kernel cleanly binds `ACPI: Smart Battery System [SBS0]: Battery Slot [BAT0]` (`CONFIG_ACPI_SBS`) and `applespi spi-APP000D:00: modeswitch done` via `_DSM` properties.
 7. **Unverified / Pending Verification Items:**
    - **Lid Wakeup During Hibernate (`LID0` / `PNP0C0D:00`):** Hypothesis that closing the lid immediately after initiating S4/S5 hibernate buffers a `LID0` GPE wakeup event and rolls back hibernation — **Unverified (Pending Live Test)**.
-   - **Live `s2idle` Suspend/Resume Under `acpi_osi=Darwin`:** Testing `brcmfmac`, `nvme` (`d3cold_allowed=0` vs `1`), `facetimehd`, and `CS4208` across `rtcwake -m mem` — **Pending Live Test**.
+   - **Live `s2idle` Suspend/Resume Under `acpi_osi=Darwin`:** **Verified (`rtcwake -m mem -s 5` on `MacBook10,1`, kernel `7.3.8`)** — `brcmfmac` Wi-Fi, `applespi` (`modeswitch done`), `facetimehd` (`1384kb` FW + `1675_01XX.dat` -> `/dev/video0`), `CS4208` audio, and `nvme` (`d3cold_allowed=0`) all woke cleanly with zero userspace unbind/PCI-rescan scripts. (Still pending: test `nvme` `d3cold_allowed=1` under `acpi_osi=Darwin`, and test `S5` hibernate cycle.)

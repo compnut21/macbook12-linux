@@ -28,7 +28,7 @@ Verified against live sysfs/PCI dumps, decompiled `DSDT.dsl` + `SSDT1..10` firmw
 - [x] **Input (`00:1e.3` SPI #1 -> `APP000D` `applespi` Keyboard & Trackpad — `8,1`, `9,1`, `10,1`):**
   - *Verified Root Cause:* Mainline `applespi` (`BUS_SPI = 0x001c`) exposes the keyboard (`/dev/input/event5`) with `vendor=0x0000, product=0x0000` (trackpad: `0x06cb:0x0417`). Upstream `libinput` only matched `0x05AC`.
   - *Upstream Status:* Merge Request submitted to FreeDesktop `libinput` (`50-system-apple.quirks`).
-- [ ] **Thermal & Power Management (`X86PlatformPlugin`, `thermald`, `intel-rapl` — `8,1`, `9,1`, `10,1`):**
+- [x] **Thermal & Power Management (`X86PlatformPlugin`, `thermald`, `intel-rapl` — `8,1`, `9,1`, `10,1`):** *(PR Submitted to `intel/thermal_daemon` — Pending Merge)*
   - *Verified macOS Ventura (`X86PlatformPlugin.kext`):*
     - `ThermalConfiguration` (SFI EffortCurves & ThermalPressure thresholds) is **100% identical** across `MacBook8,1` (`Mac-BE0E8AC46FE800CC`), `MacBook9,1` (`Mac-9AE82516C7C6B903`), and `MacBook10,1` (`Mac-EE2EBD4B90B839A8`).
     - `IOPlatformPowerProfile` is identical between `9,1` and `10,1` (`pmspFile=10`, `CPUFloor=1000`, `BoostLimit=0`, `StandbyDelay=10800`, `StandbyDelayHigh=86400`, `StandbyBatteryThreshold=50`, `AutoPowerOff=True`); `8,1` uses `pmspFile=8` and adds `ProximityWake=0`.

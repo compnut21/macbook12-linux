@@ -90,3 +90,26 @@ Verified against live sysfs/PCI dumps, decompiled `DSDT.dsl` + `SSDT1..10` firmw
   - *Verified DSDT:* Exposed via `APPLE-I2C-HPM0` (`i2cAddress=0x38`, `sclHz=400kHz`, `powerStrategy="BT"`).
 - [ ] **SMC, Ambient Light Sensor & SSD UART (`APP0001`, `ACPI0008` `ALS0`, `APPLE-UART-SSDC` — `8,1`, `9,1`, `10,1`):**
   - *Verified Hardware:* `applesmc` + `acpi_als` loaded; `APPLE-UART-SSDC` (`00:19.0`) provides SSD telemetry UART (`1250000` baud).
+
+---
+
+## 3. Upstream `_OSI("Darwin")` (`drivers/acpi/osi.c`) Evidence & Justification
+
+Mainline `drivers/acpi/osi.c` (`acpi_osi_dmi_table`) currently enables `_OSI("Darwin")` only on Thunderbolt-equipped Macs, leaving `MacBook8,1`, `MacBook9,1`, and `MacBook10,1` with `OSDW() == 0`. Decompiled `DSDT.dsl` + live boot verification with `acpi_osi=Darwin` proves that `OSDW() == 1` is required to unlock native firmware power management for the decade-old Wi-Fi, NVMe, audio, and PCIe regressions on these machines:
+
+1. **Native PCIe Power & Capability Control (`\_SB_.PCI0._OSC`):**
+   - *Without `Darwin`:* `DSDT.dsl` clears bit 0 (`Local0 &= 0xFFFFFFFE`) and denies OS native control over PCIe PME, ASPM, hotplug, and LTR.
+   - *Verified Live with `acpi_osi=Darwin`:* Kernel logs `acpi PNP0A08:00: _OSC: OS assumes control of [PCIeHotplug SHPCHotplug AER PCIeCapability LTR DPC]`.
+2. **Broadcom `BCM4350` Wi-Fi (`00:1d.0` `RP09` -> `02:00.0` `14e4:43a3`, subsys `106b:0168`):**
+   - *DSDT Proof:* `RP09._PS3` (`APPD`: cuts `EC.APWC`, asserts reset GPIO `0x02060006`, transitions link to L2/L3) and `RP09._PS0` (`APPU` + `WAPS`, which programs `ARPT` PCI config registers `0x120`/`0x124` to `0x0438` / `0x0168106B`) are complete no-ops unless `OSDW() == 1`. Without `Darwin`, `brcmfmac` fails across sleep unless the PCI device is manually removed and rescanned.
+3. **Apple `S3X` NVMe (`00:1c.0` `RP01` -> `01:00.0` `106b:2003`):**
+   - *DSDT & macOS `IONVMeFamily` Proof:* `RP01._PS3` / `_PS0` power-rail GPIOs (`0x02070001`, `0x02040016`), PCIe L2/L3 transitions, and `SSD0.CLAS == 1` readiness polling only execute when `OSDW() == 1`.
+4. **Audio (`00:1f.3` `HDEF` -> Cirrus Logic `CS4208` `0x10134208`, subsys `0x106b6600`):**
+   - *DSDT Proof:* GPE `_L6D` (`Notify (\_SB.PCI0.HDEF, 0x02)`) and `HDEF` platform power/wake transitions in `DSDT.dsl` are gated behind `If (OSDW ())`.
+5. **FaceTimeHD Camera (`00:1d.1` `RP10.CMRA` -> `03:00.0` `14e4:1570`):**
+   - *DSDT & Driver Proof:* `RP10.CMRA.CMPE(0/1)` controls sensor power GPIO `0x02000010` and PCIe ASPM/L23 sequencing; `PCI0._OSC` native PCIe control (`OSDW() == 1`) is required for proper root-port ASPM/link state handling (`facetimehd` previously logged `can't disable ASPM; OS doesn't have ASPM control` without native `_OSC`).
+6. **Smart Battery System (`ACPI0001` `SBS0` / `BAT0`) & SPI Topcase (`APP000D`):**
+   - *Verified Live with `acpi_osi=Darwin`:* Kernel cleanly binds `ACPI: Smart Battery System [SBS0]: Battery Slot [BAT0]` (`CONFIG_ACPI_SBS`) and `applespi spi-APP000D:00: modeswitch done` via `_DSM` properties.
+7. **Unverified / Pending Verification Items:**
+   - **Lid Wakeup During Hibernate (`LID0` / `PNP0C0D:00`):** Hypothesis that closing the lid immediately after initiating S4/S5 hibernate buffers a `LID0` GPE wakeup event and rolls back hibernation — **Unverified (Pending Live Test)**.
+   - **Live `s2idle` Suspend/Resume Under `acpi_osi=Darwin`:** Testing `brcmfmac`, `nvme` (`d3cold_allowed=0` vs `1`), `facetimehd`, and `CS4208` across `rtcwake -m mem` — **Pending Live Test**.

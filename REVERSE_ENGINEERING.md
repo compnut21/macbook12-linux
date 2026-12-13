@@ -60,6 +60,10 @@ Verified against live sysfs/PCI dumps, decompiled `DSDT.dsl` + `SSDT1..10` firmw
       - Speakers: `Converter 0x0a` -> `NID 0x25` (ch 1–2) -> `Pin 0x1d` (TDM Bus 1) and `Converter 0x0b` -> `NID 0x25` (ch 5–6) -> `Pin 0x1e` (TDM Bus 2); out-of-tree Linux driver packs all 4 TDM slots onto `Converter 0x0a` / `Pin 0x1d` (`0x4013`, `FL/RR/RL/FR` physical slot order).
       - Headphones: `Converter 0x02` -> `Pin 0x10`; Mic inputs: `Pin 0x18`/`0x19` -> `ADC 0x06`/`0x07` & `Pin 0x1c` -> `ADC 0x09`.
     - **`CS4208` GPIO & TRRS FET Control (`CodecConfig`):** `GPIO 1` = `AmpFaultGPIO` (active low), `GPIO 4` = `CHDFET` (TRRS ground/sleeve switch), `GPIO 5` = `USDFET` (TRRS mic bias/sense switch); `InternalMikey` (`JackConfig1 = 0x4493`, `JackConfig2 = 0x1b13`).
+  - *Verified Live Jack-Sense Register States (`Unplugged` vs. `TRS Headphones`, `TRRS Headset` Pending):*
+    - **Unplugged:** `GPIO IO[0]=1` (speaker amp enable), `Pin 0x10 Pin-ctls=0x00`, `Pin 0x18 Pin-ctls=0x24 (IN VREF_80)`, `NID 0x24 Coeff 0x19=0x0088` (bit 15 = `0`), `Coeff 0x1c=0x0103`, `Coeff 0x1f=0x0400`.
+    - **TRS Headphones (3-pole):** `GPIO IO[0]=0` (speaker amp mute), `Pin 0x10 Pin-ctls=0x40 (OUT)`, `Pin 0x18 Pin-ctls=0x20 (IN VREF_HIZ — mic bias disabled on shorted TRS sleeve)`, `NID 0x24 Coeff 0x19=0x8383` (bit 15 = `1`), `Coeff 0x1c=0x0010`, `Coeff 0x1f=0x0000`.
+    - **TRRS Headset + Mic (4-pole — Pending Verification):** Test with 4-pole CTIA headset to record `Pin 0x18` `VREF_80`, `GPIO IO[4]` (`CHDFET`) / `IO[5]` (`USDFET`), and `Coeff 0x19`/`0x1c` states.
   - *Next Step for Mainline `sound/pci/hda/patch_cirrus.c`:* Convert `A1534` setup into clean declarative `hda_pintbl` + `hda_verb` tables gated on `SND_PCI_QUIRK(0x106b, 0x6600, ...)` (plus `8,1` and `9,1` SSIDs) for upstream ALSA submission.
 - [ ] **System Sleep (`s2idle` / `S3`) & Hibernate (`S4` / `S5`) — `8,1`, `9,1`, `10,1`):**
   - *Verified on `10,1`:* `DSDT.dsl` and `SSDT1..10` define `_S0`, `_S4`, `_S5`, and `LPS0` — **`_S3` is completely absent from firmware**. S3 (`deep`) does not exist on `10,1`; `s2idle` is the sole hardware sleep state.

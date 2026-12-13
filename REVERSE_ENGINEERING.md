@@ -33,7 +33,7 @@ Verified against live sysfs/PCI dumps, decompiled `DSDT.dsl` + `SSDT1..10` firmw
     - `ThermalConfiguration` (SFI EffortCurves & ThermalPressure thresholds) is **100% identical** across `MacBook8,1` (`Mac-BE0E8AC46FE800CC`), `MacBook9,1` (`Mac-9AE82516C7C6B903`), and `MacBook10,1` (`Mac-EE2EBD4B90B839A8`).
     - `IOPlatformPowerProfile` is identical between `9,1` and `10,1` (`pmspFile=10`, `CPUFloor=1000`, `BoostLimit=0`, `StandbyDelay=10800`, `StandbyDelayHigh=86400`, `StandbyBatteryThreshold=50`, `AutoPowerOff=True`); `8,1` uses `pmspFile=8` and adds `ProximityWake=0`.
     - **Apple Safe Sustained TDP (`FrequencyVectors` header):** `7.8 W` (`7,800 mW`) on `MacBook8,1` and `MacBook9,1`; `7.5 W` (`7,500 mW`) on `MacBook10,1` (above Intel's 4.5 W Y-series nominal rating, relying on passive chassis + `100°C` hardware `PROCHOT`).
-    - **Unlocked Hardware Ceiling (`intel-rapl:0`):** Silicon accepts up to `15.0 W` PL1 (`constraint_0_power_limit_uw=15000000`) / `20.0 W` PL2 (`constraint_1_power_limit_uw=20000000`) before hitting `100°C` `PROCHOT`.
+    - **Unlocked Hardware Ceiling (`intel-rapl:0`):** Software RAPL caps can be raised to `15.0 W` PL1 / `20.0 W` PL2 (or higher); live `energy_uj` measurement under 4-thread full load confirms **12.19 W sustained physical VRM package draw on AC power** (vs. `4.97 W` on battery `balance_power` EPP).
   - *Root Cause of `thermald` Bug:* `DSDT.dsl` exposes zero Intel DPTF (`INT3400`/`INT3403`) devices; `thermald` falls back to aggressive generic throttling.
   - *Upstream Target:* Submit DMI blacklist PR for `MacBook8,1`, `MacBook9,1`, and `MacBook10,1` to `intel/thermal_daemon` (`src/thd_engine.cpp`).
 - [ ] **Audio (`00:1f.3` Intel HDA `8086:9d71` -> Cirrus Logic `CS4208` `0x10134208`, subsys `0x106b6600` — `8,1`, `9,1`, `10,1`):**
@@ -43,7 +43,18 @@ Verified against live sysfs/PCI dumps, decompiled `DSDT.dsl` + `SSDT1..10` firmw
     - **Headphones (`Pin NID 0x10`):** Driven via **Analog DAC `NID 0x02`** (`CONNECT_SEL = 0x00`, `PIN_OUT = 0x40`, amp gain `0x7f`, `44.1`/`48 kHz` 2-ch stereo). Mutual exclusion required: `DAC 0x02` must be disconnected (`STREAMID = 0x00`, `D3`) and `Pin 0x10` muted (`0x00`) during speaker playback, or `Converter 0x0a` is silenced.
     - **Capture (`ADC NID 0x06`):** Internal DMIC on `Pin NID 0x19` (`PIN_IN = 0x20`) and Headset Mic on `Pin NID 0x18` (`PIN_IN = 0x20`, `VREF = 0x04`), `STREAM_FORMAT = 0x4031` (44.1 kHz, 24-bit, 2-ch).
     - **Vendor Widget (`NID 0x24`) & Cold-Boot EFI State:** `NID 0x24` (`CS4208_VENDOR_NID`) holds the TDM/DSP routing matrix (`coefs 0x00..0x3f`, including `0x00ae`). Because Apple EFI does not re-run across deep power loss (`S3`/`S4`/`D3cold`), cold-boot AFG SSID, pin defaults (`0x10..0x22`), `NID 0x24` coefs, and `0x0a` channel count (`0x03`) must be preserved/restored on resume.
-  - *Next Step for Mainline `sound/pci/hda/patch_cirrus.c`:* Dump live EFI `0x10..0x22` pincfgs and `NID 0x24` coefs (`0x00..0x3f`) into clean declarative `hda_pintbl` / `hda_verb` tables gated on `SND_PCI_QUIRK(0x106b, 0x6600, ...)` (plus `8,1` and `9,1` SSIDs) for upstream ALSA submission.
+  - *Verified Live EFI Pin Configs & TRRS Jack Sense (`MacBook10,1`, `0x106b6600`):*
+    - `NID 0x10` (`HP Out`): `Pin Default = 0x002b4020` (`[Jack] HP Out`, `Conn = Comb`, `DefAssociation = 0x2`, `unsol tag = 0x01`).
+    - `NID 0x18` (`Headset Mic` on TRRS combo jack): `Pin Default = 0x00ab9030` (`[Jack] Mic`, `Conn = Comb`, `DefAssociation = 0x3`, `Vref caps = HIZ/50/GRD/80`, `Pin-ctls = 0x24 [IN VREF_80]`, `unsol tag = 0x02`).
+    - `NID 0x19` (`Internal DMIC`): `Pin Default = 0x90a60100` (`[Fixed] Mic at Int`, `Conn = Digital`, `NO_PRESENCE`).
+    - `NID 0x1d` (`Internal Speakers`): `Pin Default = 0x90100110` (`[Fixed] Speaker at Int`, `DefAssociation = 0x1`, `NO_PRESENCE`, `8-Channels Digital`, connected to `NID 0x0a`).
+    - `NID 0x11..0x17`, `0x1a..0x1c`, `0x1e..0x22`: Unused (`Pin Default = 0x400000f0`).
+    - `GPIO`: `io=6, o=2`: `IO[0]=1 (out)`, `IO[1]=1 (in)`, `IO[2]=1 (in)`, `IO[4]=0 (out)`, `IO[5]=0 (out)`.
+  - *Verified `NID 0x24` (`CS4208_VENDOR_NID`, 128 Coefs) Register Map:*
+    - `Coeff 0x00..0x05`: `0x00c4, 0x0000, 0x003a, 0x0baa, 0x0c04, 0x1000` — TDM BCLK/LRCLK clock generator locked by Apple EFI to **44.1 kHz** (`11.2896 MHz` MCLK). External speaker amp has no exposed I2C PLL control, so internal speakers are hardware-fixed at `44.1 kHz` (matching macOS `AppleHDA`; `48 kHz` causes MCLK/BCLK mismatch buzz).
+    - `Coeff 0x06..0x13`: `0x9f9f` (slots 0–3, 12–19) / `0x1f1f` (slots 4–11) — 16-slot TDM crossbar routing 4-ch I2S (`FL, RR, RL, FR` channel map) to speaker amp.
+    - `Coeff 0x18..0x25` & `0x33..0x36`: `0x18=0x0400, 0x19=0x0088, 0x1a=0x00f3, 0x1b=0x0002, 0x1c=0x0103, 0x1d=0x0bdf, 0x1e=0x016d, 0x1f=0x0400, 0x22=0x0080, 0x25=0x0001, 0x33=0x0001 (A1 ICS), 0x34=0x1c01 (A1 Enable, 300mV thresh), 0x36=0x0034` — TRRS sleeve/ring impedance comparator & mic bias state machine.
+  - *Next Step for Mainline `sound/pci/hda/patch_cirrus.c`:* Convert `A1534` setup into clean declarative `hda_pintbl` + `hda_verb` tables gated on `SND_PCI_QUIRK(0x106b, 0x6600, ...)` (plus `8,1` and `9,1` SSIDs) for upstream ALSA submission.
 - [ ] **System Sleep (`s2idle` / `S3`) & Hibernate (`S4` / `S5`) — `8,1`, `9,1`, `10,1`):**
   - *Verified on `10,1`:* `DSDT.dsl` and `SSDT1..10` define `_S0`, `_S4`, `_S5`, and `LPS0` — **`_S3` is completely absent from firmware**. S3 (`deep`) does not exist on `10,1`; `s2idle` is the sole hardware sleep state.
   - *Hibernate (`S4`):* Apple EFI rejects standard Linux ACPI S4 platform sleep and immediately cold-reboots mid-save; `HibernateMode=shutdown` (ACPI S5 poweroff after image write) is required.

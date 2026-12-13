@@ -64,6 +64,12 @@ Verified against live sysfs/PCI dumps, decompiled `DSDT.dsl` + `SSDT1..10` firmw
     - **Unplugged:** `GPIO IO[0]=1` (speaker amp enable), `Pin 0x10 Pin-ctls=0x00`, `Pin 0x18 Pin-ctls=0x24 (IN VREF_80)`, `NID 0x24 Coeff 0x19=0x0088` (bit 15 = `0`), `Coeff 0x1c=0x0103`, `Coeff 0x1f=0x0400`.
     - **TRS Headphones (3-pole):** `GPIO IO[0]=0` (speaker amp mute), `Pin 0x10 Pin-ctls=0x40 (OUT)`, `Pin 0x18 Pin-ctls=0x20 (IN VREF_HIZ — mic bias disabled on shorted TRS sleeve)`, `NID 0x24 Coeff 0x19=0x8383` (bit 15 = `1`), `Coeff 0x1c=0x0010`, `Coeff 0x1f=0x0000`.
     - **TRRS Headset + Mic (4-pole — Pending Verification):** Test with 4-pole CTIA headset to record `Pin 0x18` `VREF_80`, `GPIO IO[4]` (`CHDFET`) / `IO[5]` (`USDFET`), and `Coeff 0x19`/`0x1c` states.
+  - *Verified `MAX98721` Runtime PM & Anti-Thump Sequencing (`AppleHDA` `IntSpeaker` + `GPIO IO[0]`):*
+    - **Root Cause of Idle Speaker Thump:** When `snd_hda_intel` (`power_save=1`) or PipeWire suspends the codec (`AFG -> D3`) without shutting down the 4 external `MAX98721` Class-D amps (`GPIO IO[0]=1`), collapsing TDM clocks on `Pin 0x1d` causes a loud DC pop/thump.
+    - **Apple macOS Power-Up / Power-Down Sequence (`layout121/127/129`):**
+      - *Power-Up:* Assert `GPIO IO[0]=1` (enable `MAX98721` amps) -> wait **`75 ms`** (`AmpPreDelay`) -> start TDM clocks on `Converter 0x0a` / `Pin 0x1d` -> unmute.
+      - *Power-Down / Runtime Suspend:* Mute stream -> wait **`20 ms`** (`EarlyAmpMuteDelay`) -> stop `Converter 0x0a` / `Pin 0x1d` TDM clocks -> clear `GPIO IO[0]=0` (put `MAX98721` amps into low-power shutdown) -> wait **`12 ms`** (`AmpPostDelay`) -> transition codec `AFG -> D3`.
+    - **Benefit:** Eliminates speaker pop/thump completely while allowing `snd_hda_intel` runtime PM (`power_save=1`) to power down the 4 smart amps when idle for battery savings.
   - *Next Step for Mainline `sound/pci/hda/patch_cirrus.c`:* Convert `A1534` setup into clean declarative `hda_pintbl` + `hda_verb` tables gated on `SND_PCI_QUIRK(0x106b, 0x6600, ...)` (plus `8,1` and `9,1` SSIDs) for upstream ALSA submission.
 - [ ] **System Sleep (`s2idle` / `S3`) & Hibernate (`S4` / `S5`) — `8,1`, `9,1`, `10,1`):**
   - *Verified on `10,1`:* `DSDT.dsl` and `SSDT1..10` define `_S0`, `_S4`, `_S5`, and `LPS0` — **`_S3` is completely absent from firmware**. S3 (`deep`) does not exist on `10,1`; `s2idle` is the sole hardware sleep state.
